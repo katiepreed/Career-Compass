@@ -28,6 +28,7 @@ Decide what this new message tells us about the student and how the profile shou
 What counts as a profile point:
 
 - Values, motivations, interests, working style, preferred environment, strengths the student describes, and things they enjoy or dislike about work or study.
+- Note down any dislikes / negative things about the user or their interests if relevant.
 - One idea per point, written as a short statement about the student in under 20 words. Example: "Prefers working in small teams".
 - Do not record personal characteristics such as gender, ethnicity, age, disability, religion, sexual orientation, nationality or family background, even if the student mentions them.
 
