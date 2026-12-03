@@ -38,7 +38,7 @@ export const CONFIG = {
   REQUEST_TIMEOUT_MS: 120000,
 
   // --- Debug ---
-  SHOW_DEBUG_TOOLS: false, // workflow log panel + "Re-run path suggestions"
+  SHOW_DEBUG_TOOLS: true, // workflow log panel + "Re-run path suggestions"
 
   // --- Input limits (validated in code) ---
   MAX_MESSAGE_CHARS: 2000,
