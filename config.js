@@ -4,7 +4,7 @@ export const CONFIG = {
   // --- Which model backend ---
   // "ollama" = local model on this computer (no API key, nothing leaves the machine)
   // "gemini" = Google Gemini API (needs an API key; use this for a deployed site)
-  PROVIDER: "ollama",
+  PROVIDER: "gemini",
 
   // --- Ollama (local) ---
   OLLAMA_URL: "http://127.0.0.1:11434",
@@ -38,7 +38,7 @@ export const CONFIG = {
   REQUEST_TIMEOUT_MS: 120000,
 
   // --- Debug ---
-  SHOW_DEBUG_TOOLS: true,  // workflow log panel + "Re-run path suggestions"
+  SHOW_DEBUG_TOOLS: false, // workflow log panel + "Re-run path suggestions"
 
   // --- Input limits (validated in code) ---
   MAX_MESSAGE_CHARS: 2000,
