@@ -1,0 +1,58 @@
+// config.js - every setting for Career Compass lives here.
+
+export const CONFIG = {
+  // --- Which model backend ---
+  // "ollama" = local model on this computer (no API key, nothing leaves the machine)
+  // "gemini" = Google Gemini API (needs an API key; use this for a deployed site)
+  PROVIDER: "ollama",
+
+  // --- Ollama (local) ---
+  OLLAMA_URL: "http://127.0.0.1:11434",
+  // gemma4:26b needs about 18 GB of free memory: a Mac with 32 GB or more.
+  // On a 16 GB Mac use "gemma4:12b". Install with: ollama pull gemma4:26b
+  OLLAMA_MODEL: "gemma4:26b",
+  // Context window in tokens. Must fit the whole prompt (it grows with the chat).
+  // Bigger = more memory. 8192 fits a full session of this app.
+  OLLAMA_NUM_CTX: 8192,
+  // Keep the model in memory between calls (Ollama's default is only 5 minutes).
+  OLLAMA_KEEP_ALIVE: "30m",
+  // Ask Ollama to force syntactically valid JSON on steps that expect JSON.
+  OLLAMA_JSON_FORMAT: true,
+  // Thinking before answering: false = off (much faster), true = on,
+  // a level such as "low" for models that support it, or null = model default.
+  OLLAMA_THINK: false,
+
+  // --- Gemini (cloud) ---
+  GEMINI_MODEL: "gemini-3.6-flash",
+  // "minimal" | "low" | "medium" | "high", or null for the model's default
+  // (high on Gemini 3 = slow). "low" is enough for every step in this app.
+  GEMINI_THINKING_LEVEL: "low",
+
+  // --- Shared model settings ---
+  // Set to a number (e.g. 0.7) to send it with every call. null = model default.
+  TEMPERATURE: null,
+  // Maximum reply length in tokens (Ollama: num_predict, Gemini: maxOutputTokens).
+  MAX_TOKENS: 8192,
+  // Give up on a call after this long and show an error with a Retry button.
+  // Generous, because Ollama loads the model into memory on the first call.
+  REQUEST_TIMEOUT_MS: 120000,
+
+  // --- Debug ---
+  SHOW_DEBUG_TOOLS: true,  // workflow log panel + "Re-run path suggestions"
+
+  // --- Input limits (validated in code) ---
+  MAX_MESSAGE_CHARS: 2000,
+  MAX_DEGREE_CHARS: 100,
+  MAX_ATTRIBUTE_CHARS: 200,
+  MIN_QUOTE_CHARS: 8,
+
+  // --- Loops ---
+  MAX_EXTRACT_ATTEMPTS: 3,
+  MAX_PATH_ATTEMPTS: 3,
+
+  // --- Workflow 3 ---
+  MIN_ATTRIBUTES_FOR_PATHS: 3,
+  MAX_MENTOR_QUESTIONS: 8,
+  MIN_PATHS: 3,
+  MAX_PATHS: 4,
+};

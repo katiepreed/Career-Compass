@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Career Compass tests</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; }
+    .pass { color: #1f6f3a; }
+    .fail { color: #a3261b; font-weight: 600; }
+    pre { margin: 0 0 0 1.5rem; color: #a3261b; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Career Compass tests</h1>
+  <p>Open via the local server (<code>python3 -m http.server 8000</code>, then <code>/tests.html</code>).</p>
+  <p id="summary">Running…</p>
+  <ul id="results"></ul>
+
+<script type="module">
+import * as V from "./validators.js";
+import { fillTemplate, stripComments, findPlaceholders, buildPrompt, loadPromptFile, PromptError } from "./prompts.js";
+import { formatAttribute, formatReactions, formatHistory } from "./workflow.js";
+
+// --- tiny test harness ---
+const results = [];
+async function test(name, fn) {
+  try { await fn(); results.push({ name, ok: true }); }
+  catch (e) { results.push({ name, ok: false, error: e.message }); }
+}
+function assert(cond, msg = "assertion failed") { if (!cond) throw new Error(msg); }
+function eq(actual, expected, msg = "") {
+  const a = JSON.stringify(actual), b = JSON.stringify(expected);
+  if (a !== b) throw new Error(`${msg}\n  expected: ${b}\n  actual:   ${a}`);
+}
+function throws(fn, check) {
+  try { fn(); } catch (e) { if (check) check(e); return; }
+  throw new Error("expected an error");
+}
+
+const LIMITS = { MIN_QUOTE_CHARS: 8, MAX_ATTRIBUTE_CHARS: 200, MIN_PATHS: 3, MAX_PATHS: 4 };
+const attr = (id, status = "active") => ({ id, text: "t", source_text: "s", source_message_id: "M2", edited_by_student: false, status, history: [] });
+const PROFILE = [attr("A1"), attr("A2"), attr("A3", "rejected")];
+const MSG = "I really like working with a few people.  I don’t enjoy “busy” offices.";
+
+// ===================== validators.js: quote matching =====================
+
+await test("quote: exact substring matches", () => {
+  assert(V.quoteInMessage(MSG, "working with a few people"));
+});
+await test("quote: whitespace is collapsed and trimmed", () => {
+  assert(V.quoteInMessage("I  like\n   working   alone", "  I like working alone "));
+});
+await test("quote: case-insensitive", () => {
+  assert(V.quoteInMessage(MSG, "I REALLY LIKE WORKING"));
+});
+await test("quote: curly quotes in message match straight quotes in quote", () => {
+  assert(V.quoteInMessage(MSG, `I don't enjoy "busy" offices`));
+});
+await test("quote: curly quotes in quote match straight quotes in message", () => {
+  assert(V.quoteInMessage(`I don't enjoy "busy" offices`, "I don’t enjoy “busy” offices"));
+});
+await test("quote: missing quote is not found", () => {
+  assert(!V.quoteInMessage(MSG, "loves deadlines"));
+});
+await test("quote: findQuoteRange returns positions in the original text", () => {
+  const msg = "Hi.   I  DON’T like noise";
+  const r = V.findQuoteRange(msg, "i don't like");
+  eq(msg.slice(r.start, r.end), "I  DON’T like");
+});
+await test("extract: too-short quote fails", () => {
+  const items = [{ action: "add", attribute: "likes people", source_text: "I" }];
+  const { failures } = V.validateExtraction(items, MSG, PROFILE, LIMITS);
+  eq(failures, ['item 1: source_text is shorter than 8 characters: "I"']);
+});
+await test("extract: missing quote produces a factual feedback line", () => {
+  const items = [
+    { action: "add", attribute: "likes small teams", source_text: "working with a few people" },
+    { action: "add", attribute: "likes deadlines", source_text: "loves deadlines" },
+  ];
+  const { passed, failures } = V.validateExtraction(items, MSG, PROFILE, LIMITS);
+  eq(passed.length, 1);
+  eq(failures, ['item 2: source_text not found in student message: "loves deadlines"']);
+});
+
+// ===================== validators.js: IDs =====================
+
+await test("extract: unknown ID fails", () => {
+  const items = [{ action: "update", id: "A9", attribute: "x", source_text: "working with a few people" }];
+  eq(V.validateExtraction(items, MSG, PROFILE, LIMITS).failures, ["item 1: id A9 does not exist in the profile"]);
+});
+await test("extract: rejected ID fails for update/remove", () => {
+  const items = [{ action: "remove", id: "A3", attribute: "x", source_text: "working with a few people" }];
+  eq(V.validateExtraction(items, MSG, PROFILE, LIMITS).failures, ["item 1: id A3 is rejected, not active"]);
+});
+await test("extract: active ID passes; add ignores any id", () => {
+  const items = [
+    { action: "update", id: "A1", attribute: "prefers small teams", source_text: "working with a few people" },
+    { action: "add", id: "A77", attribute: "dislikes busy offices", source_text: "busy\" offices" },
+  ];
+  const r = V.validateExtraction(items, MSG, PROFILE, LIMITS);
+  eq(r.failures, []);
+  eq(r.passed.length, 2);
+});
+await test("extract: same ID used twice fails", () => {
+  const items = [
+    { action: "update", id: "A1", attribute: "a", source_text: "working with a few people" },
+    { action: "remove", id: "A1", attribute: "b", source_text: "working with a few people" },
+  ];
+  eq(V.validateExtraction(items, MSG, PROFILE, LIMITS).failures, ["item 2: id A1 is also used by item 1"]);
+});
+await test("extract: bad action, empty and long attribute", () => {
+  const long = "x".repeat(201);
+  const items = [
+    { action: "edit", attribute: "a", source_text: "working with a few people" },
+    { action: "add", attribute: "  ", source_text: "working with a few people" },
+    { action: "add", attribute: long, source_text: "working with a few people" },
+  ];
+  eq(V.validateExtraction(items, MSG, PROFILE, LIMITS).failures, [
+    'item 1: action must be add, update or remove, got "edit"',
+    "item 2: attribute is empty",
+    "item 3: attribute is 201 characters, limit is 200",
+  ]);
+});
+
+// ===================== validators.js: paths =====================
+
+const path = (ids, title = "Job") => ({ title, description: "d", cited_attribute_ids: ids });
+
+await test("paths: 3 valid paths pass", () => {
+  eq(V.validatePaths([path(["A1"]), path(["A2"]), path(["A1", "A2"])], PROFILE, LIMITS).failures, []);
+});
+await test("paths: too few and too many", () => {
+  eq(V.validatePaths([path(["A1"]), path(["A2"])], PROFILE, LIMITS).failures, ["expected 3 to 4 paths, got 2"]);
+  const five = Array.from({ length: 5 }, () => path(["A1"]));
+  eq(V.validatePaths(five, PROFILE, LIMITS).failures, ["expected 3 to 4 paths, got 5"]);
+});
+await test("paths: unknown and rejected citations, no citations, empty title", () => {
+  const f = V.validatePaths([path(["A1", "A9"]), path(["A3"]), path([], "")], PROFILE, LIMITS).failures;
+  eq(f, [
+    "path 1: cited id A9 does not exist in the profile",
+    "path 2: cited id A3 is rejected, not active",
+    "path 3: title is empty",
+    "path 3: cites no attribute IDs",
+  ]);
+});
+await test("paths: salvage removes bad citations and drops empty paths", () => {
+  const { kept, dropped } = V.salvagePaths([path(["A1", "A9"], "Keep"), path(["A3"], "Drop")], PROFILE, LIMITS);
+  eq(kept.map((p) => [p.title, p.cited_attribute_ids]), [["Keep", ["A1"]]]);
+  eq(dropped.length, 3);
+});
+
+// ===================== validators.js: JSON =====================
+
+await test("JSON: parses ```json fenced response", () => {
+  eq(V.parseJsonResponse('```json\n{"label": "answer"}\n```').value, { label: "answer" });
+});
+await test("JSON: parses plain ``` fences and unfenced", () => {
+  eq(V.parseJsonResponse('```\n{"a": 1}\n```').value, { a: 1 });
+  eq(V.parseJsonResponse(' {"a": 1} ').value, { a: 1 });
+});
+await test("JSON: invalid JSON reports the standard message", () => {
+  eq(V.parseJsonResponse("Sure! Here you go").error, "response was not valid JSON");
+});
+await test("JSON: label outside the three is malformed", () => {
+  assert(!V.checkClassification({ label: "chat" }).ok);
+  assert(V.checkClassification({ label: "question", reason: "" }).ok);
+});
+
+// ===================== prompts.js =====================
+
+await test("prompts: unknown placeholder raises a PromptError naming file and placeholder", () => {
+  throws(() => fillTemplate("Hi {student_message} {mystery}", { student_message: "x" }, "x.md"), (e) => {
+    assert(e instanceof PromptError, "not a PromptError");
+    eq(e.placeholder, "mystery");
+    eq(e.file, "x.md");
+  });
+});
+await test("prompts: JSON braces and non-matching braces are left untouched", () => {
+  const t = '{"label": "answer"|"question", "reason": "..."} {} { profile } {Profile} {a1} {profile}';
+  eq(fillTemplate(t, { profile: "P" }).text, '{"label": "answer"|"question", "reason": "..."} {} { profile } {Profile} {a1} P');
+});
+await test("prompts: filled values are not re-scanned", () => {
+  eq(fillTemplate("{student_message}", { student_message: "{profile}", profile: "SECRET" }).text, "{profile}");
+});
+await test("prompts: unused provided placeholders are reported", () => {
+  eq(fillTemplate("{a}", { a: "1", b: "2" }).unused, ["b"]);
+});
+await test("prompts: comments are stripped (single and multi-line)", () => {
+  const t = "<!-- Placeholders: a -->\nHello <!-- note -->{a}\n<!--\nmulti\nline {zzz}\n-->\nEnd";
+  const stripped = stripComments(t);
+  eq(stripped, "Hello {a}\n\nEnd");
+  eq(findPlaceholders(stripped), ["a"]);
+});
+await test("prompts: missing file raises a PromptError", async () => {
+  try { await loadPromptFile("does_not_exist.md"); }
+  catch (e) { assert(e instanceof PromptError && e.file === "does_not_exist.md"); return; }
+  throw new Error("expected an error");
+});
+
+// Every prompt file must fill with exactly the variables the code provides.
+const STEP_VARS = {
+  "system.md": ["degree"],
+  "classify_message.md": ["student_message", "history", "profile"],
+  "answer_question.md": ["student_message", "history", "profile", "degree"],
+  "extract_attributes.md": ["student_message", "message_label", "history", "profile", "rejected_attributes", "validation_feedback"],
+  "check_profile_sufficiency.md": ["profile", "history"],
+  "next_question.md": ["profile", "rejected_attributes", "history", "degree"],
+  "suggest_paths.md": ["profile", "degree", "validation_feedback"],
+  "summarise_session.md": ["profile", "paths", "reactions", "history", "degree"],
+};
+for (const [file, names] of Object.entries(STEP_VARS)) {
+  await test(`prompt file ${file} fills with the code's variables`, async () => {
+    const vars = Object.fromEntries(names.map((n) => [n, `<<${n}>>`]));
+    const { text } = await buildPrompt(file, vars);
+    assert(!text.includes("<!--"), "comment not stripped");
+  });
+}
+
+// ===================== workflow.js formatters =====================
+
+await test("format: attribute line, with and without 'edited by student'", () => {
+  const a = { id: "A3", text: "prefers small teams", source_text: "I like working with a few people", edited_by_student: false };
+  eq(formatAttribute(a), '[A3] prefers small teams (source: "I like working with a few people")');
+  eq(formatAttribute({ ...a, edited_by_student: true }), '[A3] prefers small teams (source: "I like working with a few people"; edited by student)');
+});
+await test("format: reactions, including no reaction", () => {
+  const paths = [{ id: "P1", title: "UX" }, { id: "P2", title: "Policy" }];
+  eq(formatReactions(paths, { P1: { reaction: "interested", reason: "people" } }),
+    '[P1] UX - interested - "people"\n[P2] Policy - no reaction');
+});
+await test("format: history stops before the current message and skips notes", () => {
+  const cur = { kind: "student", id: "M3", text: "now" };
+  const msgs = [{ kind: "mentor", id: "M1", text: "hi" }, { kind: "note", text: "Profile updated" },
+    { kind: "student", id: "M2", text: "hello" }, cur];
+  eq(formatHistory(msgs, cur), "Mentor: hi\nStudent: hello");
+});
+
+// --- report ---
+const failed = results.filter((r) => !r.ok);
+const ul = document.getElementById("results");
+for (const r of results) {
+  const li = document.createElement("li");
+  li.className = r.ok ? "pass" : "fail";
+  li.textContent = (r.ok ? "PASS " : "FAIL ") + r.name;
+  if (!r.ok) { const pre = document.createElement("pre"); pre.textContent = r.error; li.append(pre); }
+  ul.append(li);
+}
+const summary = `${results.length - failed.length}/${results.length} passed`;
+document.getElementById("summary").textContent = summary;
+document.getElementById("summary").className = failed.length ? "fail" : "pass";
+document.title = (failed.length ? "FAIL " : "PASS ") + summary;
+</script>
+</body>
+</html>
