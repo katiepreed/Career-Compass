@@ -88,6 +88,11 @@ $("error-dismiss").addEventListener("click", () => {
 // ---------------------------------------------------------------------------
 
 if (CONFIG.SHOW_DEBUG_TOOLS) $("log-toggle").hidden = false;
+// "Download log" (header and summary screen) only with debug tools on
+if (!CONFIG.SHOW_DEBUG_TOOLS) {
+  $("download-log").hidden = true;
+  $("summary-download").hidden = true;
+}
 // Local models (Ollama) need no API key
 if (!needsApiKey()) $("api-key-row").hidden = true;
 
@@ -131,7 +136,9 @@ function downloadLog() {
 function startOver() {
   if (
     !confirm(
-      "Start over? This clears the conversation and the log. Download the log first if you need it.",
+      CONFIG.SHOW_DEBUG_TOOLS
+        ? "Start over? This clears the conversation and the log. Download the log first if you need it."
+        : "Start over? This clears the conversation.",
     )
   )
     return;

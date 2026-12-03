@@ -45,7 +45,7 @@ export const CONFIG = {
   MAX_AUTO_RETRY_WAIT_MS: 5000,
 
   // --- Debug ---
-  SHOW_DEBUG_TOOLS: true, // workflow log panel + "Re-run path suggestions"
+  SHOW_DEBUG_TOOLS: false, // workflow log panel + "Re-run path suggestions"
 
   // --- Input limits (validated in code) ---
   MAX_MESSAGE_CHARS: 2000,
