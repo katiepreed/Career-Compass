@@ -183,7 +183,7 @@ $("log-close").addEventListener("click", () => setLogOpen(false));
 // ---------------------------------------------------------------------------
 
 function send() {
-  if (ui.busy) return;
+  if (ui.busy || W.state.phase !== "profiling") return;
   const input = $("message-input");
   const err = W.sendStudentMessage(input.value);
   $("compose-error").textContent = err || "";
@@ -246,7 +246,14 @@ function renderProgress(phase) {
 
 function renderControls() {
   const phase = W.state.phase;
-  const chatOpen = phase === "profiling" || phase === "paths_shown";
+  // The chat closes once the career paths are shown: from then on the
+  // student reacts to the paths, then submits feedback or ends the session.
+  const chatOpen = phase === "profiling";
+  const input = $("message-input");
+  input.disabled = !chatOpen;
+  input.placeholder = chatOpen
+    ? "Type your answer… (Enter to send, Shift+Enter for a new line)"
+    : "The chat is closed. React to each path above, then submit your feedback.";
   $("busy").hidden = !ui.busy;
   $("busy-label").textContent = ui.busy
     ? `${ui.busy} ${Math.floor((Date.now() - ui.busySince) / 1000)}s`

@@ -118,6 +118,10 @@ textarea {
 textarea {
   resize: vertical;
 }
+textarea:disabled {
+  background: var(--line);
+  cursor: not-allowed;
+}
 
 /* ---- Header ---- */
 #app-header {

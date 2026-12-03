@@ -348,8 +348,7 @@ export function startOver() {
 export function sendStudentMessage(text) {
   const err = V.validateMessage(text, CONFIG.MAX_MESSAGE_CHARS);
   if (err) return err;
-  if (state.phase !== "profiling" && state.phase !== "paths_shown")
-    return "The chat is closed.";
+  if (state.phase !== "profiling") return "The chat is closed.";
   if (isRunning()) return "Please wait for the current step to finish.";
 
   run(async () => {
