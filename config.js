@@ -23,19 +23,26 @@ export const CONFIG = {
   OLLAMA_THINK: false,
 
   // --- Gemini (cloud) ---
-  GEMINI_MODEL: "gemini-3.6-flash",
-  // "minimal" | "low" | "medium" | "high", or null for the model's default
-  // (high on Gemini 3 = slow). "low" is enough for every step in this app.
-  GEMINI_THINKING_LEVEL: "low",
+  // Speed first: Flash-Lite is the fastest Gemini model. For better answers
+  // (but slower), use "gemini-3.6-flash".
+  GEMINI_MODEL: "gemini-3.5-flash-lite",
+  // "minimal" | "low" | "medium" | "high", or null for the model's default.
+  // "minimal" = fastest. "low" thinks a little first: slower, sometimes better.
+  GEMINI_THINKING_LEVEL: "minimal",
 
   // --- Shared model settings ---
   // Set to a number (e.g. 0.7) to send it with every call. null = model default.
   TEMPERATURE: null,
   // Maximum reply length in tokens (Ollama: num_predict, Gemini: maxOutputTokens).
   MAX_TOKENS: 8192,
-  // Give up on a call after this long and show an error with a Retry button.
-  // Generous, because Ollama loads the model into memory on the first call.
-  REQUEST_TIMEOUT_MS: 120000,
+  // If a call takes longer than this, cancel it and try again once automatically;
+  // if that is also too slow, show an error with a Retry button.
+  // 15 s suits Gemini. For Ollama use 120000: it loads the model on the first call.
+  REQUEST_TIMEOUT_MS: 15000,
+  // When the API is busy (429/500/503), wait this long before each automatic retry.
+  AUTO_RETRY_DELAYS_MS: [1000, 2000, 4000],
+  // If the API asks for a longer wait than this, show the error instead of waiting.
+  MAX_AUTO_RETRY_WAIT_MS: 5000,
 
   // --- Debug ---
   SHOW_DEBUG_TOOLS: true, // workflow log panel + "Re-run path suggestions"
@@ -47,8 +54,11 @@ export const CONFIG = {
   MIN_QUOTE_CHARS: 8,
 
   // --- Loops ---
-  MAX_EXTRACT_ATTEMPTS: 3,
-  MAX_PATH_ATTEMPTS: 3,
+  // How many times a step may try again when its answer fails the checks.
+  // Lower = faster. Extraction keeps the items that passed; paths keep the
+  // valid ones. Raise these (up to 3) for better quality.
+  MAX_EXTRACT_ATTEMPTS: 1,
+  MAX_PATH_ATTEMPTS: 2,
 
   // --- Workflow 3 ---
   MIN_ATTRIBUTES_FOR_PATHS: 3,

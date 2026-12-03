@@ -6,12 +6,9 @@
 import { CONFIG } from "./config.js";
 
 const AUTO_RETRY_STATUSES = [429, 500, 503]; // rate limit, server error, overloaded
-// Wait before each automatic retry: 2 s, 4 s, 8 s, 16 s. If the API says how long
-// to wait (Retry-After header or Gemini's retryDelay), that is used instead.
-const AUTO_RETRY_DELAYS_MS = [2000, 4000, 8000, 16000];
-// If the API asks for a longer wait than this (e.g. a daily quota is used up),
-// stop retrying and show the error with its Retry button.
-const MAX_AUTO_RETRY_WAIT_MS = 30000;
+// Waits between automatic retries come from CONFIG.AUTO_RETRY_DELAYS_MS. If the
+// API says how long to wait (Retry-After header or Gemini's retryDelay), that is
+// used instead, unless it is longer than CONFIG.MAX_AUTO_RETRY_WAIT_MS.
 
 // The Gemini API key lives only in this variable: never stored, logged or exported.
 let apiKey = "";
@@ -76,23 +73,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * Call the model once.
  *   system: system prompt text, or null for none
  *   user:   the filled prompt, sent as a single user message
- *   json:   true for steps that expect JSON (Ollama can then force valid JSON)
+ *   json:   true for steps that expect JSON (Ollama and Gemini then force valid JSON)
  * Returns { text, model, finishReason }.
  */
 export async function callLLM({ system, user, json = false }) {
   const request =
     CONFIG.PROVIDER === "gemini"
-      ? geminiRequest(system, user)
+      ? geminiRequest(system, user, json)
       : ollamaRequest(system, user, json);
 
-  let res = await send(request);
+  let res = await sendWithTimeoutRetry(request);
   // 429 / 500 / 503: retry automatically, waiting longer each time
-  for (const backoff of AUTO_RETRY_DELAYS_MS) {
+  for (const backoff of CONFIG.AUTO_RETRY_DELAYS_MS || []) {
     if (!AUTO_RETRY_STATUSES.includes(res.status)) break;
     const asked = await requestedWaitMs(res.clone());
-    if (asked !== null && asked > MAX_AUTO_RETRY_WAIT_MS) break;
+    if (asked !== null && asked > CONFIG.MAX_AUTO_RETRY_WAIT_MS) break;
     await sleep(asked ?? backoff);
-    res = await send(request);
+    res = await sendWithTimeoutRetry(request);
   }
   if (!res.ok) throw new LlmError(await readableError(res), res.status);
 
@@ -181,11 +178,14 @@ function ollamaTiming(data) {
 // Gemini (POST /v1beta/models/{model}:generateContent)
 // ---------------------------------------------------------------------------
 
-function geminiRequest(system, user) {
+function geminiRequest(system, user, json) {
   const body = {
     contents: [{ role: "user", parts: [{ text: user }] }],
     generationConfig: { maxOutputTokens: CONFIG.MAX_TOKENS },
   };
+  // JSON steps: ask Gemini for valid JSON only, so a malformed reply doesn't
+  // cost an extra call.
+  if (json) body.generationConfig.responseMimeType = "application/json";
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (typeof CONFIG.TEMPERATURE === "number")
     body.generationConfig.temperature = CONFIG.TEMPERATURE;
@@ -221,6 +221,16 @@ function readGemini(data) {
 // Shared: send with a timeout, readable errors
 // ---------------------------------------------------------------------------
 
+/** send(), but if it times out, try once more before giving up. */
+async function sendWithTimeoutRetry(request) {
+  try {
+    return await send(request);
+  } catch (e) {
+    if (!e.timedOut) throw e;
+    return await send(request);
+  }
+}
+
 async function send({ url, headers, body }) {
   // Abort the request if it takes longer than REQUEST_TIMEOUT_MS.
   const controller = new AbortController();
@@ -234,10 +244,12 @@ async function send({ url, headers, body }) {
     });
   } catch (e) {
     if (e.name === "AbortError") {
-      throw new LlmError(
+      const err = new LlmError(
         `No reply from the model after ${Math.round(CONFIG.REQUEST_TIMEOUT_MS / 1000)} seconds. Please retry.`,
         null,
       );
+      err.timedOut = true;
+      throw err;
     }
     if (CONFIG.PROVIDER === "ollama") {
       throw new LlmError(
